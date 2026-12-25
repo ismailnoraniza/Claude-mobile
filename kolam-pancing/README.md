@@ -20,3 +20,7 @@ Buka `index.html` dengan Chrome. Guna butang di "Panel test". Tekan `H` untuk so
 | 100+ | Ikan Raja, semua yang memancing dapat ikan jarang/legenda |
 
 500 like = Kolam Mengamuk (30s).
+
+## Suara
+6 ayat (ElevenLabs, suara "Hafiz") dalam folder `suara/`, sudah dimasukkan dalam `index.html`.
+Untuk tukar: ganti fail mp3 dengan nama sama, kemudian jalankan `python3 suara.py`.

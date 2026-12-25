@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ms">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jelajah Malam Kampung</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}
+canvas{display:block;width:100vw;height:100vh;object-fit:contain}
+#panel{position:fixed;right:8px;top:8px;width:190px;background:#fffe;border-radius:10px;padding:10px;font-size:13px}
+#panel button,#panel input{width:100%;margin:3px 0;padding:6px;box-sizing:border-box}
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<div id="panel">
+  <b>Panel test</b> (tekan H untuk sorok)
+  <input id="nm" placeholder="Nama (kosong = rawak)">
+  <button data-a="chat">Masuk / Chat "masuk" (Enter)</button>
+  <div id="msg"></div>
+  <button data-a="many">10 orang join</button>
+  <button data-a="like">Tap like x50</button>
+  <button data-a="g1">Gift 1+ (kabus)</button>
+  <button data-a="g2">Gift 10+ (pelita padam)</button>
+  <button data-a="g3">Gift 50+ (bulan penuh)</button>
+  <button data-a="g4">Gift 100+ (Tok Batin)</button>
+  <button data-a="reset">Reset ranking</button>
+  <button data-a="mute">Bunyi: ON</button>
+  <div id="st">TikFinity: belum sambung</div>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
+const W = 1920, H = 1080, rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0];
+
+// ---------- apa yang dijumpai ----------
+const LOOT = {
+  biasa: ['Cendawan', 'Buah Hutan', 'Kayu Api'],
+  seram: ['Pontianak', 'Pocong', 'Hantu Galah', 'Toyol'],
+  lawak: ['Kain Jemuran', 'Kucing Hitam', 'Pak Cik Ronda'],
+  jarang: ['Keris Lama', 'Batu Delima']
+};
+function roll(boost) {
+  const o = { biasa: 50, seram: 25, lawak: 18, jarang: 7 };
+  if (S.moon > 0) o.seram = 55;
+  if (S.frenzy > 0) o.seram = 0;
+  if (boost) { o.biasa = o.seram = o.lawak = 0; }
+  let v = Math.random() * Object.values(o).reduce((a, b) => a + b), tier;
+  for (tier in o) if ((v -= o[tier]) < 0) break;
+  return { tier, name: pick(LOOT[tier]) };
+}
+
+// ---------- bunyi (dijana sendiri, tiada fail) ----------
+let ac, muted = false, nextAmb = 0;
+function audio() { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); return ac; }
+function tone(f, dur, type = 'sine', vol = .15, f2 = f, delay = 0) {
+  if (muted) return;
+  const a = audio(), t = a.currentTime + delay, o = a.createOscillator(), v = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(v).connect(a.destination); o.start(t); o.stop(t + dur);
+}
+function noise(dur, freq, vol) {
+  if (muted) return;
+  const a = audio(), buf = a.createBuffer(1, a.sampleRate * dur, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), v = a.createGain();
+  s.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq; v.gain.value = vol;
+  s.connect(f).connect(v).connect(a.destination); s.start();
+}
+const SFX = {
+  cast:   () => [0, .18, .36].forEach(d => tone(140, .08, 'triangle', .12, 70, d)),
+  plop:   () => noise(.3, 500, .2),
+  biasa:  () => [523, 659].forEach((f, i) => tone(f, .18, 'triangle', .15, f, i * .1)),
+  jarang: () => [659, 784, 988, 1319].forEach((f, i) => tone(f, .3, 'triangle', .2, f, i * .11)),
+  seram:  () => { tone(500, 1.2, 'sine', .15, 900); tone(505, 1.2, 'sine', .1, 870); [0, .12, .24, .36].forEach(d => noise(.1, 700, .2)); },
+  lawak:  () => [392, 370, 349].forEach((f, i) => tone(f, i == 2 ? .7 : .25, 'sawtooth', .12, i == 2 ? 250 : f, i * .28)),
+  anjing: () => tone(300, 1.4, 'sine', .05, 520),
+  gong:   () => { tone(110, 2.5, 'sine', .35, 105); noise(1.5, 200, .4); }
+};
+
+// ---------- keadaan ----------
+const SLOTS = [...Array(8)].map((_, i) => ({ x: 560 + (i % 4) * 267, y: i < 4 ? 570 : 960, p: null }));
+const S = { queue: [], likes: 0, frenzy: 0, fog: 0, dark: 0, moon: 0, tok: 0, banner: null, banners: [], t: 0 };
+const KEY = 'jelajah-rank-' + new Date().toLocaleDateString('sv');
+let rank = []; try { rank = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+const banner = (text, col = '#e2503f') => S.banners.push({ text, col, t: 3 });
+
+function join(id, name, pic) {
+  if (S.queue.some(p => p.id === id) || SLOTS.some(s => s.p && s.p.id === id) || S.queue.length >= 200) return;
+  let img = null; if (pic) { img = new Image(); img.src = pic; }
+  S.queue.push({ id, name: [...String(name || id)].slice(0, 14).join(''), img,
+    shirt: `hsl(${rnd(0, 360)},65%,50%)`, state: 'cast', t: 0 });
+}
+function onChat(id, name, text, pic) {
+  if (/^\s*!?(masuk|m)\s*$/i.test(text)) join(id, name, pic);
+}
+function onLike(n) {
+  if (S.frenzy > 0) return;
+  S.likes += n;
+  if (S.likes >= 500) { S.likes = 0; S.frenzy = 30; banner('SEMANGAT KAMPUNG! Hantu lari 30 saat', '#d6336c'); SFX.gong(); }
+}
+function onGift(name, coins) {
+  if (coins >= 100) { S.tok = 5; banner(`${name} panggil TOK BATIN!`, '#2f855a'); SFX.gong(); }
+  else if (coins >= 50) { S.moon = 45; banner(`${name}: Bulan penuh... hantu keluar!`, '#6b46c1'); SFX.anjing(); SFX.gong(); }
+  else if (coins >= 10) { S.dark = 20; banner(`${name} tiup semua pelita!`, '#2d3748'); SFX.plop(); SFX.anjing(); }
+  else { S.fog = 30; banner(`${name}: Kabus turun`, '#4a5568'); SFX.plop(); }
+}
+
+// ---------- TikFinity ----------
+function connect() {
+  const ws = new WebSocket('ws://localhost:21213/');
+  ws.onopen = () => $('st').textContent = 'TikFinity: SAMBUNG';
+  ws.onclose = () => { $('st').textContent = 'TikFinity: belum sambung'; setTimeout(connect, 5000); };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    const d = m.data || {}, id = d.uniqueId, nm = d.nickname || id;
+    if (m.event === 'chat') onChat(id, nm, d.comment || '', d.profilePictureUrl);
+    if (m.event === 'like') onLike(d.likeCount || 1);
+    // gift jenis 1 boleh combo: kira sekali sahaja, bila combo habis
+    if (m.event === 'gift' && !(d.giftType === 1 && !d.repeatEnd)) onGift(nm, (d.diamondCount || 1) * (d.repeatCount || 1));
+  };
+}
+
+// ---------- logik ----------
+function update(dt) {
+  S.t += dt;
+  for (const k of ['frenzy', 'fog', 'dark', 'moon']) S[k] = Math.max(0, S[k] - dt);
+  if (S.tok > 0 && (S.tok -= dt) <= 0) SLOTS.forEach(s => { if (s.p && s.p.state !== 'show') found(s.p, true); });
+  const speed = S.frenzy > 0 ? 3 : 1;
+  for (const s of SLOTS) {
+    if (!s.p && S.queue.length) { s.p = S.queue.shift(); s.p.t = .8; SFX.cast(); }
+    const p = s.p; if (!p) continue;
+    p.t -= dt * (p.state === 'show' ? 1 : speed);
+    if (p.t > 0 || (S.tok > 0 && p.state !== 'show')) continue;
+    if (p.state === 'cast') { p.state = 'wait'; p.t = rnd(5, 10); }
+    else if (p.state === 'wait') { p.state = 'bite'; p.t = 1.5; SFX.plop(); }
+    else if (p.state === 'bite') found(p, false);
+    else if (S.queue.length) { s.p = S.queue.shift(); s.p.t = .8; SFX.cast(); }
+    else { p.state = 'cast'; p.t = .8; SFX.cast(); }
+  }
+  if (!S.banner || (S.banner.t -= dt) <= 0) S.banner = S.banners.shift() || null;
+  if (S.t > nextAmb) { // cengkerik, sekali sekala anjing menyalak jauh
+    nextAmb = S.t + rnd(.6, 1.6);
+    if (Math.random() < .06) SFX.anjing();
+    else for (let i = 0; i < 3; i++) tone(4200, .04, 'sine', .02, 4200, i * .07);
+  }
+}
+function found(p, boost) {
+  const c = p.c = roll(boost); p.state = 'show'; p.t = 3.5; SFX[c.tier]();
+  if (c.tier === 'jarang') banner(`${p.name} jumpa ${c.name}!`, '#b8860b');
+  let e = rank.find(q => q.id === p.id);
+  if (!e) rank.push(e = { id: p.id, name: p.name, harta: 0, lari: 0 });
+  e.name = p.name; e.harta += { biasa: 1, jarang: 10 }[c.tier] || 0; if (c.tier === 'seram') e.lari++;
+  try { localStorage.setItem(KEY, JSON.stringify(rank)); } catch {}
+}
+
+// ---------- lukisan ----------
+const box = (x, y, w, h, col, r = 16) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+const disc = (x, y, r, col, ry = r) => { g.fillStyle = col; g.beginPath(); g.ellipse(x, y, r, ry, 0, 0, 7); g.fill(); };
+function text(s, x, y, size, col = '#fff', align = 'center', max) {
+  g.font = `800 ${size}px system-ui,sans-serif`; g.textAlign = align; g.textBaseline = 'middle';
+  g.lineWidth = size / 6; g.strokeStyle = '#2b1d12'; g.lineJoin = 'round'; g.strokeText(s, x, y, max);
+  g.fillStyle = col; g.fillText(s, x, y, max);
+}
+function findArt(c, x, y) {
+  const n = c.name, w = Math.sin(S.t * 4 + x) * 6;
+  if (n === 'Cendawan') { box(x - 10, y, 20, 34, '#eee3cc', 8); disc(x, y, 34, '#d9534f', 22); disc(x - 12, y - 6, 6, '#fff'); disc(x + 10, y - 9, 5, '#fff'); }
+  else if (n === 'Buah Hutan') { [[-18, 8], [18, 8], [0, -14]].forEach(([a, b]) => disc(x + a, y + b, 20, '#e8590c')); disc(x + 6, y - 38, 14, '#5fae5a', 7); }
+  else if (n === 'Kayu Api') { for (let i = 0; i < 3; i++) box(x - 45, y - 24 + i * 18, 90, 14, '#8b5a2b', 7); box(x - 8, y - 28, 16, 56, '#d8a94f', 4); }
+  else if (n === 'Keris Lama') { g.fillStyle = '#cbd5e0'; g.beginPath(); g.moveTo(x - 8, y + 10); g.lineTo(x + 8, y - 12); g.lineTo(x - 4, y - 28); g.lineTo(x + 4, y - 52); g.lineTo(x + 16, y - 26); g.lineTo(x + 8, y - 12); g.lineTo(x + 14, y + 10); g.fill(); box(x - 18, y + 8, 40, 14, '#ffd43b', 6); box(x - 6, y + 20, 18, 26, '#8b5a2b', 6); }
+  else if (n === 'Batu Delima') { g.fillStyle = '#e03131'; g.beginPath(); g.moveTo(x - 36, y - 10); g.lineTo(x - 18, y - 34); g.lineTo(x + 18, y - 34); g.lineTo(x + 36, y - 10); g.lineTo(x, y + 34); g.fill(); disc(x - 10, y - 20, 9, '#ffc9c9', 5); }
+  else if (n === 'Kucing Hitam') { disc(x, y, 36, '#1a1a1a'); [-1, 1].forEach(k => { g.fillStyle = '#1a1a1a'; g.beginPath(); g.moveTo(x + k * 34, y - 6); g.lineTo(x + k * 30, y - 48); g.lineTo(x + k * 6, y - 32); g.fill(); disc(x + k * 13, y - 6, 8, '#ffe066'); disc(x + k * 13, y - 6, 3, '#000', 7); }); }
+  else if (n === 'Kain Jemuran') { box(x - 60, y - 40, 120, 5, '#c9a25a', 2); box(x - 34 + w / 2, y - 36, 68, 70, '#4dabf7', 6); box(x - 34 + w / 2, y - 6, 68, 12, '#fff', 0); }
+  else if (n === 'Pak Cik Ronda') { box(x - 26, y + 2, 52, 40, '#f08c00', 14); disc(x, y - 18, 30, '#d99b6c'); box(x - 24, y - 52, 48, 22, '#222', 6); box(x - 14, y - 10, 28, 7, '#555', 3); disc(x + 44, y + 16, 12, '#ffe066'); }
+  else { // hantu comel
+    const gy = y + w - (n === 'Hantu Galah' ? 30 : 0), tall = n === 'Hantu Galah' ? 70 : 34;
+    if (n === 'Toyol') { disc(x, gy, 34, '#8ce99a'); box(x - 20, gy + 20, 40, 30, '#8ce99a', 12); box(x - 20, gy + 36, 40, 14, '#fff', 4); }
+    else {
+      if (n === 'Pontianak') disc(x, gy + 4, 46, '#111', 56);
+      box(x - 30, gy - 10, 60, tall + 20, '#f1f3f5', 28); disc(x, gy - 14, 32, '#f1f3f5');
+      if (n === 'Pocong') { disc(x, gy - 50, 14, '#f1f3f5'); box(x - 20, gy - 48, 40, 8, '#adb5bd', 3); }
+    }
+    disc(x - 12, gy - 14, 6, '#222'); disc(x + 12, gy - 14, 6, '#222'); disc(x, gy + 6, 7, '#c92a2a', 9);
+    disc(x - 22, gy, 7, '#ffa8a8', 4); disc(x + 22, gy, 7, '#ffa8a8', 4);
+  }
+}
+function glow(x, y, r, col) {
+  const v = g.createRadialGradient(x, y, 0, x, y, r); v.addColorStop(0, col); v.addColorStop(1, '#0000');
+  g.fillStyle = v; g.fillRect(x - r, y - r, r * 2, r * 2);
+}
+function person(s) {
+  const p = s.p, run = p.state === 'show' && p.c.tier === 'seram';
+  const x = s.x + (run ? -Math.min(70, (3.5 - p.t) * 120) : 0), y = s.y, bob = Math.sin(S.t * (run ? 20 : 3) + x / 50) * (run ? 8 : 3);
+  if (S.dark <= 0) glow(x + 45, y - 40, 170, '#ffb84d77');
+  box(x - 34, y - 62 + bob, 68, 76, p.shirt, 26);
+  const hy = y - 100 + bob;
+  disc(x, hy, 44, '#d99b6c');
+  if (p.img && p.img.complete && p.img.naturalWidth) { g.save(); g.beginPath(); g.arc(x, hy, 40, 0, 7); g.clip(); g.drawImage(p.img, x - 40, hy - 40, 80, 80); g.restore(); }
+  else { const k = run ? 8 : 5; disc(x - 14, hy, k, '#2b1d12'); disc(x + 14, hy, k, '#2b1d12'); disc(x, hy + 20, run ? 9 : 5, '#2b1d12', run ? 12 : 3); }
+  disc(x, hy - 38, 36, '#222', 20); // songkok
+  box(x + 34, y - 46, 26, 34, '#5c3a1e', 6); if (S.dark <= 0) disc(x + 47, y - 52, 9, '#ffd43b', 14); // pelita
+  text(p.name, s.x, y + 40, 28, '#fff', 'center', 230);
+  if (p.state === 'bite') text('?', x + 80, y - 170, 80, '#ffd43b');
+  if (run) text('LARI!', x + 40, y - 30, 36, '#ff8787');
+}
+function tree(x, y, k) { box(x - 14 * k, y - 120 * k, 28 * k, 150 * k, '#14231c', 4); [[0, -170, 85], [-55, -125, 65], [55, -125, 65]].forEach(([a, b, c]) => disc(x + a * k, y + b * k, c * k, '#14231c')); }
+function draw() {
+  const moon = S.moon > 0, mad = S.frenzy > 0;
+  box(0, 0, W, 360, moon ? '#2b1b4d' : mad ? '#4a2a3a' : '#101a3a', 0);
+  for (let i = 0; i < 70; i++) disc((i * 263) % W, (i * 97) % 300, 2 + (Math.sin(S.t * 2 + i) > .8 ? 1 : 0), '#fff8');
+  glow(1580, 130, 200, moon ? '#ffd8a866' : '#fff5'); disc(1580, 130, moon ? 90 : 45, '#fff3bf');
+  box(0, 340, W, 740, '#1f3528', 0);
+  for (let i = 0; i < 16; i++) tree(i * 135, 370 + (i % 3) * 14, .9);
+  box(150, 270, 180, 90, '#3b2a1a', 4); g.fillStyle = '#2a1c12'; g.beginPath(); g.moveTo(120, 280); g.lineTo(240, 190); g.lineTo(360, 280); g.fill(); box(175, 295, 40, 34, '#ffd43b', 3); box(270, 295, 30, 65, '#1a120a', 2);
+  [[450, 700], [1470, 700], [440, 1080], [1480, 1080]].forEach(([x, y]) => tree(x, y, .8));
+  SLOTS.forEach(s => { disc(s.x, s.y + 12, 100, '#4a3b28', 18); if (s.p) person(s); });
+  if (S.dark > 0) { box(0, 0, W, H, '#000000b8', 0); SLOTS.forEach(s => { if (s.p) { const ex = s.x - (s.p.state === 'show' && s.p.c.tier === 'seram' ? Math.min(70, (3.5 - s.p.t) * 120) : 0); disc(ex - 14, s.y - 100, 6, '#fff'); disc(ex + 14, s.y - 100, 6, '#fff'); text(s.p.name, s.x, s.y + 40, 28, '#fff', 'center', 230); } }); }
+  SLOTS.forEach(s => { const p = s.p; if (!p || p.state !== 'show') return;
+    const up = Math.min(1, (3.5 - p.t) * 3), x = s.x + (p.c.tier === 'seram' ? 45 : 0);
+    glow(x, s.y - 160, 110, p.c.tier === 'jarang' ? '#ffd43baa' : '#ffffff33'); findArt(p.c, x, s.y - 140 - up * 30);
+    text(p.c.name, x, s.y - 245, 30, { jarang: '#ffd43b', seram: '#ff8787' }[p.c.tier] || '#fff', 'center', 250); });
+  if (S.fog > 0) for (let i = 0; i < 14; i++) disc((i * 331 + S.t * 40) % 2300 - 190, 420 + (i * 127) % 620, 230, '#cbd5e026', 80);
+  if (S.tok > 0) { const y = 560 + Math.max(0, S.tok - 3) * 300; glow(W / 2, y, 420, '#b2f2bb99'); box(W / 2 - 60, y, 120, 180, '#2f855a', 40); disc(W / 2, y - 45, 65, '#c68a5c'); disc(W / 2, y - 100, 60, '#fff', 25); disc(W / 2, y + 10, 40, '#eee', 50); disc(W / 2 - 22, y - 55, 7, '#222'); disc(W / 2 + 22, y - 55, 7, '#222'); box(W / 2 + 80, y - 90, 14, 290, '#8b5a2b', 6); text('TOK BATIN', W / 2, y + 230, 48, '#b2f2bb'); }
+
+  box(560, 14, 800, 150, '#4a2f1a', 26); box(576, 28, 768, 122, '#f3e2bb', 18);
+  text('JELAJAH MALAM KAMPUNG', W / 2, 70, 56, '#e2503f', 'center', 740); text('Taip MASUK di chat untuk join', W / 2, 126, 32);
+  box(610, 180, 700, 44, '#0008', 22); box(614, 184, Math.max(36, 692 * (mad ? S.frenzy / 30 : S.likes / 500)), 36, '#f59f00', 18);
+  text(mad ? 'SEMANGAT KAMPUNG!' : 'Tap like: isi semangat kampung', W / 2, 203, 26);
+
+  const board = (x, title, key, unit, col) => {
+    box(x, 400, 390, 450, '#000a'); text(title, x + 195, 445, 34, col, 'center', 360);
+    rank.filter(e => e[key]).sort((a, b) => b[key] - a[key]).slice(0, 5).forEach((e, i) => { const y = 520 + i * 65; text(`${i + 1}. ${e.name}`, x + 20, y, 28, '#fff', 'left', 260); text(`${e[key]} ${unit}`, x + 370, y, 28, col, 'right', 100); });
+  };
+  board(20, 'PEMBURU HARTA', 'harta', 'mata', '#ffd43b');
+  board(1510, 'PALING PENAKUT', 'lari', 'x', '#ff8787');
+  box(20, 870, 390, 190, '#f3e2bbee'); text('GIFT', 215, 898, 28, '#e2503f');
+  ['1+ : Kabus', '10+ : Pelita padam', '50+ : Bulan penuh', '100+ : Tok Batin'].forEach((t, i) => text(t, 215, 934 + i * 33, 24));
+  text(`Menunggu giliran: ${S.queue.length}`, 1705, 885, 30, '#ffd43b');
+  if (S.banner) { box(460, 232, 1000, 66, S.banner.col, 33); text(S.banner.text, W / 2, 266, 40, '#fff', 'center', 940); }
+}
+
+// ---------- panel test ----------
+let n = 0;
+const NAMES = ['Ali', 'Siti', 'Abu', 'Mei Ling', 'Kumar', 'Aina', 'Zul', 'Farah', 'Din', 'Nurul'];
+const fake = () => $('nm').value.trim() || pick(NAMES) + (++n);
+$('panel').addEventListener('click', e => {
+  const a = e.target.dataset.a; if (!a) return; audio();
+  if (a === 'chat') {
+    const x = fake(), ada = S.queue.some(p => p.id === x) || SLOTS.some(t => t.p && t.p.id === x);
+    onChat(x, x, 'masuk');
+    $('msg').textContent = ada ? `${x} tengah dalam hutan` : `${x} dah join`;
+  }
+  if (a === 'many') for (let i = 0; i < 10; i++) { const x = pick(NAMES) + (++n); onChat(x, x, 'masuk'); }
+  if (a === 'like') onLike(50);
+  if (a[0] === 'g') onGift(fake(), { g1: 1, g2: 10, g3: 50, g4: 100 }[a]);
+  if (a === 'reset') { rank = []; try { localStorage.removeItem(KEY); } catch {} }
+  if (a === 'mute') { muted = !muted; e.target.textContent = 'Bunyi: ' + (muted ? 'OFF' : 'ON'); }
+});
+$('nm').addEventListener('keydown', e => { if (e.key === 'Enter') $('panel').querySelector('[data-a=chat]').click(); });
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'h' && e.target.tagName !== 'INPUT') $('panel').hidden = !$('panel').hidden; });
+if (new URLSearchParams(location.search).has('live')) $('panel').hidden = true;
+
+let last = performance.now();
+setInterval(() => { const now = performance.now(); update(Math.min(1, (now - last) / 1000)); last = now; }, 50);
+(function frame() { draw(); requestAnimationFrame(frame); })();
+connect();
+</script>
+</html>

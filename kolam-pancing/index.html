@@ -133,7 +133,8 @@ function update(dt) {
     if (p.state === 'cast') { p.state = 'wait'; p.t = rnd(5, 10); SFX.plop(); }
     else if (p.state === 'wait') { p.state = 'bite'; p.t = 1.5; tone(880, .12, 'square', .08); }
     else if (p.state === 'bite') land(p, false);
-    else s.p = null;
+    else if (S.queue.length) { s.p = S.queue.shift(); s.p.t = .8; SFX.cast(); } // ada orang tunggu: bagi tempat
+    else { p.state = 'cast'; p.t = .8; SFX.cast(); } // takde orang tunggu: pancing lagi
   }
   if (!S.banner || (S.banner.t -= dt) <= 0) S.banner = S.banners.shift() || null;
   if (S.t > nextAmb) { // bunyi latar

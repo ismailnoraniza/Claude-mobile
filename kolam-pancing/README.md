@@ -24,3 +24,6 @@ Buka `index.html` dengan Chrome. Guna butang di "Panel test". Tekan `H` untuk so
 ## Suara
 6 ayat (ElevenLabs, suara "Hafiz") dalam folder `suara/`, sudah dimasukkan dalam `index.html`.
 Untuk tukar: ganti fail mp3 dengan nama sama, kemudian jalankan `python3 suara.py`.
+
+## Versi menegak (TikTok)
+`menegak.html`, saiz 1080 x 1920, 9 tempat duduk. Fungsi sama seperti `index.html`.

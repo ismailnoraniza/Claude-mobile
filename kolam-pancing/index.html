@@ -13,7 +13,8 @@ canvas{display:block;width:100vw;height:100vh;object-fit:contain}
 <div id="panel">
   <b>Panel test</b> (tekan H untuk sorok)
   <input id="nm" placeholder="Nama (kosong = rawak)">
-  <button data-a="chat">Chat "pancing"</button>
+  <button data-a="chat">Masuk / Chat "pancing" (Enter)</button>
+  <div id="msg"></div>
   <button data-a="many">10 orang join</button>
   <button data-a="like">Tap like x50</button>
   <button data-a="g1">Gift kecil (dedak)</button>
@@ -224,12 +225,17 @@ const NAMES = ['Ali', 'Siti', 'Abu', 'Mei Ling', 'Kumar', 'Aina', 'Zul', 'Farah'
 const fake = () => $('nm').value.trim() || pick(NAMES) + (++n);
 $('panel').addEventListener('click', e => {
   const a = e.target.dataset.a; if (!a) return; audio();
-  if (a === 'chat') { const x = fake(); onChat(x, x, 'pancing'); }
+  if (a === 'chat') {
+    const x = fake(), ada = S.queue.some(p => p.id === x) || SLOTS.some(t => t.p && t.p.id === x);
+    onChat(x, x, 'pancing');
+    $('msg').textContent = ada ? `${x} tengah memancing, tunggu habis` : `${x} dah join`;
+  }
   if (a === 'many') for (let i = 0; i < 10; i++) { const x = pick(NAMES) + (++n); onChat(x, x, 'pancing'); }
   if (a === 'like') onLike(50);
   if (a[0] === 'g') onGift(fake(), { g1: 1, g2: 10, g3: 100 }[a]);
   if (a === 'mute') { muted = !muted; e.target.textContent = 'Bunyi: ' + (muted ? 'OFF' : 'ON'); }
 });
+$('nm').addEventListener('keydown', e => { if (e.key === 'Enter') $('panel').querySelector('[data-a=chat]').click(); });
 addEventListener('keydown', e => { if (e.key.toLowerCase() === 'h' && e.target.tagName !== 'INPUT') $('panel').hidden = !$('panel').hidden; });
 if (new URLSearchParams(location.search).has('live')) $('panel').hidden = true;
 

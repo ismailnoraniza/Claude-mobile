@@ -1,34 +1,26 @@
-# Score + sound effects for the example video. Replace the cue section for a new video.
-# usage: python3 audio/audio.py build/audio.wav
-import sys, os
+# Voiceover + soft music + sound effects. usage: ./py audio/audio.py build/audio.wav
+import sys, os, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from audiolib import *
 
-B = beats(); cue = B['cues']; D = B['duration']
+B = beats(); D = B['duration']
 mx = Mix(D)
+raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', os.path.join(os.path.dirname(__file__), 'voice.mp3'), '-f', 'f32le', '-ac', '1', '-ar', str(SR), '-'])
+mx.sfx(0, np.frombuffer(raw, np.float32).astype(float), 1.0)
 
-# ---------------- music: light and bouncy, F major, 100 bpm ----------------
-bar = 60 / 100 * 4
-F, Bb, C, Dm = 65, 70, 60, 62
-prog = [(0.2 + i * bar, bar, r, q) for i, (r, q) in enumerate([(F, 'add9'), (Bb, 'M7'), (Dm, 'm7'), (C, 'sus4'), (F, 'add9')]) if 0.2 + i * bar < D]
-mx.pads(prog, 0.30, cut=1500)
-mx.arp([p for p in prog if p[0] >= bar * 0.9], bar / 8, 0.20, marimba, 65, 84, (0, 2, 1, 3, 2, 4, 3, 1))
-mx.bassline([p for p in prog if p[0] >= bar * 0.9], 0.45, every=bar / 4, dec=5)
-for i in range(int((D - bar) / (bar / 8))):          # soft shaker on the eighths once the tune gets going
-    mx.music(bar + i * bar / 8, shaker(0.5 if i % 2 else 0.8), 0.6, 0.3)
-mx.music(cue['title'], bell(mf(77), 3.5), 0.45); mx.music(cue['title'] + 0.08, bell(mf(84), 3.5), 0.3)
+bar = 60 / 90 * 4
+seq = [(65, 'add9'), (70, 'M7'), (62, 'm7'), (60, 'sus4')]
+prog = [(i * bar, bar, *seq[i % 4]) for i in range(int(D / bar))]
+mx.pads(prog, 0.07, cut=1200)
+mx.arp(prog[1:], bar / 8, 0.035, marimba, 65, 84, (0, 2, 1, 3, 2, 4, 3, 1))
 
-# ---------------- ambience + sound effects on the story cues ----------------
-mx.bed(0, D, meadow, 0.5, fi=0.8, fo=1.2)
-for k in range(6): mx.sfx(0.8 + k * 1.9 + rng.uniform(0, 0.6), chirp(0.5), 1, rng.uniform(-0.8, 0.8))
-walk_end = cue['throw'] - 0.9
-mx.steps(cue['walk-start'] + 0.2, walk_end, 0.47, 'grass', 0.28)
-for i in range(int((walk_end - cue['walk-start']) / 0.27)): mx.sfx(cue['walk-start'] + 0.1 + i * 0.27, paw(0.18), 1, 0.2)
-mx.sfx(cue['throw'] - 0.15, whoosh(0.5, True, 0.35), 1, 0.2)
-mx.sfx(cue['ball-lands'], boing(220, 0.5), 1, 0.4)
-for j, dt in enumerate([0.45, 0.8, 1.05]): mx.sfx(cue['ball-lands'] + dt, boing(260 + 30 * j, 0.32 - j * 0.08, 0.3), 1, 0.45)
-for i in range(int((cue['catch'] - cue['throw'] - 0.3) / 0.16)): mx.sfx(cue['throw'] + 0.3 + i * 0.16, paw(0.22), 1, 0.3)
-mx.sfx(cue['catch'], pop(0.6), 1, 0.3); mx.sfx(cue['catch'] + 0.25, yip(0.5), 1, 0.3, 0.2)
-mx.sfx(cue['catch'] + 0.9, breath(False, 0.25, 0.2), 1, 0.3); mx.sfx(cue['catch'] + 1.15, breath(True, 0.2, 0.2), 1, 0.3)
-
+mx.sfx(8.75, click(0.6)); mx.sfx(8.8, clunk(0.25))
+for t in (11.4, 12.4, 13.3, 14.3): mx.sfx(t, pop(0.22))
+mx.sfx(16.0, thud(0.25))
+for i in range(6): mx.sfx(19.3 + i * 0.35, click(0.18))
+mx.sfx(31.4, powerup(2.5, 0.12))
+for t in (38.3, 42.4, 44.75, 49.3, 54.25, 57.45, 60.6, 65.25, 70.85): mx.sfx(t, whoosh(0.45, True, 0.12))
+mx.sfx(50.0, shimmer(1.4, 0.12)); mx.sfx(55.2, whoosh(1.2, False, 0.15)); mx.sfx(58.0, shimmer(1.4, 0.12))
+for i in range(14): mx.sfx(71.6 + i * 0.4, click(0.14))
+mx.sfx(77.3, bell(mf(77), 2.2), 0.25)
 mx.write(sys.argv[1] if len(sys.argv) > 1 else 'build/audio.wav', fade_out=0.9)

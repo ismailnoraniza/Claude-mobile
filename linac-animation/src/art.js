@@ -19,16 +19,11 @@ export function text(g, s, x, y, size = 30, color = C.ink, align = 'center') {
   g.font = `600 ${size}px Title, sans-serif`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(s, x, y);
 }
 
-// the hero: a little electron with a face
+// the hero: an electron
 export function electron(g, x, y, r = 28, t = 0) {
   g.save(); g.translate(x, y);
   g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = C.yellow; g.fill(); g.lineWidth = r * 0.16; g.strokeStyle = C.ink; g.stroke();
-  const blink = (t % 2.6) > 2.48;
-  for (const s of [-1, 1]) {
-    if (blink) line(g, [[s * r * 0.32 - r * 0.12, -r * 0.15], [s * r * 0.32 + r * 0.12, -r * 0.15]], C.ink, r * 0.1);
-    else { g.beginPath(); g.arc(s * r * 0.32, -r * 0.15, r * 0.12, 0, 7); g.fillStyle = C.ink; g.fill(); }
-  }
-  g.beginPath(); g.arc(0, r * 0.15, r * 0.34, 0.25, 2.9); g.lineWidth = r * 0.11; g.stroke();
+  if (r >= 12) { text(g, 'e', -r * 0.15, 0, r * 1.15); line(g, [[r * 0.22, -r * 0.34], [r * 0.6, -r * 0.34]], C.ink, r * 0.12); }
   g.restore();
 }
 
@@ -110,22 +105,25 @@ function rays(g, y0, len, spread0, spread1, shape, color) {
     poly(g, [[x0 + (x1 - x0) * v - 9, y0 + L - 4], [x0 + (x1 - x0) * v + 9, y0 + L - 4], [x0 + (x1 - x0) * v, y0 + L + 14]], color, 0);
   }
 }
-export function flattener(g, t) {
+export function flattener(g, t, k = 1) {
   rays(g, -205, 135, 20, 25, shapes.peaked, C.photon);
-  poly(g, [[-135, 20], [0, -50], [135, 20]], C.grey);
-  rays(g, 38, 130, 24, 30, shapes.flat, C.photon);
+  g.save(); g.translate((1 - k) * -420, 0); g.globalAlpha *= Math.min(1, k * 3); poly(g, [[-135, 20], [0, -50], [135, 20]], C.grey); g.restore();
+  rays(g, 38, 130, 24, 30, u => shapes.peaked(u) + (shapes.flat(u) - shapes.peaked(u)) * k, C.photon);
   profile(g, 300, -125, 260, 160, shapes.peaked, C.red, 'Before: peaked');
-  profile(g, 300, 110, 260, 160, shapes.flat, C.teal, 'After: flat');
+  if (k > 0) profile(g, 300, 110, 260, 160, u => shapes.peaked(u) + (shapes.flat(u) - shapes.peaked(u)) * k, C.teal, 'After: flat');
 }
-export function foil(g, t) {
+export function foil(g, t, k = 1) {
   line(g, [[0, -200], [0, -55]], C.yellow, 12);
   electron(g, 0, -190 + ((t * 1.3) % 1) * 120, 22, t);
-  box(g, -75, -45, 150, 14, C.grey, 6, 4); box(g, -95, 5, 190, 18, C.grey, 6, 4);
-  for (let i = -6; i <= 6; i++) { line(g, [[0, -34], [i * 9, 5]], C.yellow, 4); const x = i * 23; line(g, [[i * 9, 26], [x, 150]], C.yellow, 6); electron(g, x, 162, 10, t); }
+  g.save(); g.translate((1 - k) * -420, 0); g.globalAlpha *= Math.min(1, k * 3); box(g, -75, -45, 150, 14, C.grey, 6, 4); box(g, -95, 5, 190, 18, C.grey, 6, 4); g.restore();
+  if (k < 1) { line(g, [[0, -55], [0, 150]], C.yellow, 12); electron(g, 0, 162, 14, t); }
+  g.save(); g.globalAlpha *= k;
+  for (let i = -6; i <= 6; i++) { line(g, [[0, -34], [i * 9 * k, 5]], C.yellow, 4); const x = i * 23 * k; line(g, [[i * 9 * k, 26], [x, 150]], C.yellow, 6); electron(g, x, 162, 10, t); }
+  g.restore();
   profile(g, 300, -125, 260, 160, shapes.pencil, C.red, 'Before: pencil');
-  profile(g, 300, 110, 260, 160, shapes.broad, C.teal, 'After: spread');
+  if (k > 0.5) profile(g, 300, 110, 260, 160, shapes.broad, C.teal, 'After: spread');
 }
-export function collimator(g, t) {
+export function collimator(g, t, k = 1) {
   box(g, -190, -150, 380, 300, C.dark, 24);
   const tum = y => 70 * Math.sqrt(Math.max(0, 1 - (y / 105) ** 2)) * (1 + 0.22 * Math.sin(y / 28));
   g.save(); g.beginPath(); g.rect(-170, -130, 340, 260); g.fillStyle = '#d9ccff'; g.fill(); g.clip();
@@ -134,6 +132,7 @@ export function collimator(g, t) {
     const y = -121 + i * 22, w = tum(y);
     box(g, -185, y - 10, 185 - (w * 0.9 + 6), 20, C.grey, 4, 3); box(g, w + 6, y - 10, 180 - w, 20, C.grey, 4, 3);
   }
+  box(g, -172, -162 + 38 * k, 344, 34, C.copper, 4, 4); box(g, -172, 128 - 38 * k, 344, 34, C.copper, 4, 4);
   g.restore(); box(g, -170, -130, 340, 260, 'rgba(0,0,0,0)', 4, 5);
 }
 export function applicator(g, t) {

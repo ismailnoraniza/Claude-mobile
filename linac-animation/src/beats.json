@@ -1,0 +1,10 @@
+{
+  "title": "How a Medical Linac Works",
+  "duration": 80,
+  "fps": 24,
+  "cues": {
+    "intro": 0, "beam-on": 8.1, "interlocks": 9.83, "modulator": 18.75, "gun": 27.68, "waveguide": 31.51,
+    "magnet": 38.53, "choose": 42.54, "photon": 44.95, "filter": 49.51, "electron": 54.43, "foil": 57.64,
+    "shaping": 65.42, "dose": 71.01, "beam-off": 77.3
+  }
+}
